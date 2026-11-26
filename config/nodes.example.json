@@ -1,0 +1,13 @@
+{
+  "broker": {
+    "host": "eu.thingsboard.cloud",
+    "port": 8883,
+    "tls": true,
+    "telemetry_topic": "v1/devices/me/telemetry"
+  },
+  "nodes": [
+    {"id": "Nuwakot_Node", "name": "Nuwakot", "lat": 27.9512, "lon": 85.1478, "token_env": "TB_TOKEN_NUWAKOT_NODE"},
+    {"id": "Rasuwa_Node", "name": "Rasuwa", "lat": 27.9580, "lon": 85.1535, "token_env": "TB_TOKEN_RASUWA_NODE"},
+    {"id": "Bidur_Node", "name": "Bidur", "lat": 27.9445, "lon": 85.1390, "token_env": "TB_TOKEN_BIDUR_NODE"}
+  ]
+}
