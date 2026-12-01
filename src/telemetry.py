@@ -30,6 +30,19 @@ def _clamp(v: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, v))
 
 
+TURBIDITY_WQI_STANDARD_NTU = 50.0
+TDS_WQI_STANDARD_PPM = 500.0
+PH_WQI_IDEAL = 7.5
+PH_WQI_MAX_DEVIATION = 1.0
+
+
+def compute_wqi(ph: float, turbidity_ntu: float, tds_ppm: float) -> float:
+    turbidity_score = _clamp(100.0 * turbidity_ntu / TURBIDITY_WQI_STANDARD_NTU, 0.0, 100.0)
+    ph_score = _clamp(100.0 * abs(ph - PH_WQI_IDEAL) / PH_WQI_MAX_DEVIATION, 0.0, 100.0)
+    tds_score = _clamp(100.0 * tds_ppm / TDS_WQI_STANDARD_PPM, 0.0, 100.0)
+    return round(0.5 * turbidity_score + 0.3 * ph_score + 0.2 * tds_score, 2)
+
+
 def intrusion_intensity(ts_ms: int, start_ms: int, duration_ms: int) -> float:
     elapsed = max(0, ts_ms - start_ms)
     if elapsed > duration_ms:
@@ -81,6 +94,7 @@ def generate_reading(state: NodeState, ts_ms: int) -> dict:
         "ph": round(ph, 2),
         "turbidity_ntu": round(turbidity, 1),
         "tds_ppm": round(tds),
+        "wqi": compute_wqi(ph, turbidity, tds),
         "water_temp_c": round(temp, 1),
         "flow_lpm": round(flow, 1),
         "latitude": state.lat,

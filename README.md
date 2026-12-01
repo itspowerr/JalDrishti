@@ -261,6 +261,7 @@ Use `set all wobble 4` for larger, professor-friendly movement. Use `set all wob
 | `ph` | 7.2 | — |
 | `turbidity_ntu` | 4.5 | NTU |
 | `tds_ppm` | 180 | ppm |
+| `wqi` | ~25 | index |
 | `water_temp_c` | 20 ± diurnal | °C |
 | `flow_lpm` | 13 | L/min |
 | `latitude`, `longitude` | fixed per node | degrees |
@@ -273,6 +274,7 @@ Use `set all wobble 4` for larger, professor-friendly movement. Use `set all wob
 - 🧂 TDS rises sharply
 - 🧪 pH drops non-linearly with a sensible floor
 - 💧 flow is perturbed
+- 📈 WQI rises from the Excellent/Good band into Warning, Major or Critical
 - all effects are **coupled**, not independent random spikes
 
 ### ⚫ Network outage
@@ -288,7 +290,7 @@ Simulated outages pause publishing but **not generation**. SQLite keeps growing 
 ## 🧠 How the code works
 
 1. **Load config** — `load_dotenv()` reads `.env`; three `NodeState` objects are created with IDs, coordinates and seeded RNGs.
-2. **Generate** — every interval, `generate_reading()` produces one reading per node.
+2. **Generate** — every interval, `generate_reading()` produces one reading per node and computes `wqi` from turbidity (50%), pH (30%) and TDS (20%).
 3. **Store first** — `Storage.insert_reading()` writes to SQLite WAL immediately.
 4. **Publish or buffer** — if online and not in outage, `TBClient.publish()` sends QoS 1 to `v1/devices/me/telemetry`; on PUBACK the row is marked synced.
 5. **Backoff** — failed connects retry with exponential delay between `--backoff-min` and `--backoff-max`; auth and network failures are logged differently.
@@ -330,9 +332,10 @@ Default: `--max-rows 50000` with `oldest_unsynced` eviction. Rationale: preservi
    - High TDS `>500 / <450`
    - Supply Interruption `flow == 0 sustained / >0`
    - Node Inactive via `active` server attribute
+   - WQI Water Quality Alert via `thingsboard/rule_chains/jaldrishti_wqi_rule_chain.json` (import and wire from Root → Post telemetry)
 4. Set server attribute `inactivityTimeout=120000` on each device.
 5. Create dashboard alias **`AllNodes`**: filter by Device type `WaterQualityNode`, resolve as multiple entities.
-6. Bind widgets to keys: `ph`, `turbidity_ntu`, `tds_ppm`, `water_temp_c`, `flow_lpm`, `latitude`, `longitude`.
+6. Bind widgets to keys: `ph`, `turbidity_ntu`, `tds_ppm`, `wqi`, `water_temp_c`, `flow_lpm`, `latitude`, `longitude`.
 
 Dashboard widgets: pH gauge, turbidity gauge, TDS gauge, multi-parameter time-series, temperature/flow chart, GIS map, alarms table, node status table. 🗺️
 

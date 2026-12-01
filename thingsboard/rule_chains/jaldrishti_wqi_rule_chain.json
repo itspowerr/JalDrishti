@@ -1,0 +1,464 @@
+{
+  "ruleChain": {
+    "name": "JalDrishti - WQI Water Quality Index Alarm & State Chain",
+    "type": "CORE",
+    "firstRuleNodeId": null,
+    "root": false,
+    "debugMode": false,
+    "configuration": null,
+    "additionalInfo": {
+      "description": "Consumes telemetry key 'wqi' (Brown weighted arithmetic WQI: turbidity 50%, pH 30%, TDS 20%). Classifies Excellent/Good/Fair/Poor/Very Poor, saves derived WQI time series and server attributes, raises one dynamic-severity WQI alarm at WQI >= 50, escalates at >= 75 and >= 100, and clears only below 45 for hysteresis. Wire this chain from Root Rule Chain -> Post telemetry. CSV example gauge_gauge.csv: wqi=98.5 -> POOR / MAJOR."
+    }
+  },
+  "metadata": {
+    "version": 9,
+    "firstNodeIndex": 0,
+    "nodes": [
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbMsgTypeFilterNode",
+        "name": "01 - Post Telemetry Only",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "messageTypes": [
+            "POST_TELEMETRY_REQUEST"
+          ]
+        },
+        "additionalInfo": {
+          "description": "Accept only telemetry messages; all other message types are ignored.",
+          "layoutX": 60,
+          "layoutY": 260
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "02 - Valid Numeric WQI?",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var v = msg.wqi;\nif (typeof v === 'string') { v = v.replace(',', '.'); }\nvar n = Number(v);\nreturn v !== null && v !== '' && isFinite(n) && n >= 0 && n <= 1000;",
+          "tbelScript": "var v = msg.wqi;\nvar n = Number(v);\nreturn n >= 0 && n <= 1000;"
+        },
+        "additionalInfo": {
+          "description": "Reject missing, non-numeric, negative or implausible WQI values.",
+          "layoutX": 270,
+          "layoutY": 260
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "03 - Enrich WQI Band / Severity",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var raw = msg.wqi;\nif (typeof raw === 'string') { raw = parseFloat(raw.replace(',', '.')); }\nvar wqi = Math.round(Number(raw) * 100) / 100;\nvar band = 'EXCELLENT';\nvar severity = 'INDETERMINATE';\nif (wqi >= 100) { band = 'VERY_POOR'; severity = 'CRITICAL'; }\nelse if (wqi >= 75) { band = 'POOR'; severity = 'MAJOR'; }\nelse if (wqi >= 50) { band = 'FAIR'; severity = 'WARNING'; }\nelse if (wqi >= 25) { band = 'GOOD'; }\nvar action = severity === 'INDETERMINATE' ? 'NONE' : 'RAISE';\nmetadata.wqi = wqi;\nmetadata.wqi_band = band;\nmetadata.wqi_severity = severity;\nmetadata.wqi_action = action;\nmetadata.wqi_source_ts = typeof msg.ts !== 'undefined' ? msg.ts : Date.now();\nvar out = msg;\nout.wqi = wqi;\nout.wqi_band = band;\nout.wqi_severity = severity;\nout.wqi_action = action;\nreturn {msg: out, metadata: metadata, msgType: msgType};",
+          "tbelScript": "var raw = Number(msg.wqi);\nvar wqi = Math.round(raw * 100) / 100;\nvar band = 'EXCELLENT';\nvar severity = 'INDETERMINATE';\nif (wqi >= 100) { band = 'VERY_POOR'; severity = 'CRITICAL'; }\nelse if (wqi >= 75) { band = 'POOR'; severity = 'MAJOR'; }\nelse if (wqi >= 50) { band = 'FAIR'; severity = 'WARNING'; }\nelse if (wqi >= 25) { band = 'GOOD'; }\nvar action = severity == 'INDETERMINATE' ? 'NONE' : 'RAISE';\nmetadata.wqi = wqi;\nmetadata.wqi_band = band;\nmetadata.wqi_severity = severity;\nmetadata.wqi_action = action;\nmetadata.wqi_source_ts = msg.ts;\nmsg.wqi = wqi;\nmsg.wqi_band = band;\nmsg.wqi_severity = severity;\nmsg.wqi_action = action;\nreturn {msg: msg, metadata: metadata, msgType: msgType};"
+        },
+        "additionalInfo": {
+          "description": "0-25 Excellent, 25-50 Good, 50-75 Fair/Warning, 75-100 Poor/Major, 100+ Very Poor/Critical.",
+          "layoutX": 480,
+          "layoutY": 260
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgTimeseriesNode",
+        "name": "04 - Save WQI Time Series",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 1,
+        "configuration": {
+          "defaultTTL": 0,
+          "useServerTs": false,
+          "processingSettings": {
+            "type": "ON_EVERY_MESSAGE"
+          }
+        },
+        "additionalInfo": {
+          "description": "Persist wqi plus derived wqi_band/wqi_severity for the WQI gauge and charts.",
+          "layoutX": 690,
+          "layoutY": 260
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "05 - WQI Critical (>=100)",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return msg.wqi >= 100;",
+          "tbelScript": "return msg.wqi >= 100;"
+        },
+        "additionalInfo": {
+          "description": "Very Poor / unsafe water: CRITICAL severity.",
+          "layoutX": 910,
+          "layoutY": 80
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "06 - WQI Major (>=75 and <100)",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return msg.wqi >= 75 && msg.wqi < 100;",
+          "tbelScript": "return msg.wqi >= 75 && msg.wqi < 100;"
+        },
+        "additionalInfo": {
+          "description": "Poor water: MAJOR severity. CSV sample 98.5 takes this branch.",
+          "layoutX": 910,
+          "layoutY": 190
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "07 - WQI Warning (>=50 and <75)",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return msg.wqi >= 50 && msg.wqi < 75;",
+          "tbelScript": "return msg.wqi >= 50 && msg.wqi < 75;"
+        },
+        "additionalInfo": {
+          "description": "Fair water: WARNING severity.",
+          "layoutX": 910,
+          "layoutY": 300
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.filter.TbJsFilterNode",
+        "name": "08 - WQI Clear (<45)",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return msg.wqi < 45;",
+          "tbelScript": "return msg.wqi < 45;"
+        },
+        "additionalInfo": {
+          "description": "Clear only below 45; the 45-50 gap prevents alarm chatter.",
+          "layoutX": 910,
+          "layoutY": 410
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbCreateAlarmNode",
+        "name": "09 - Raise/Escalate WQI Alarm",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "alarmDetailsBuildJs": "var details = {};\nif (metadata.prevAlarmDetails != null) {\n  try { details = JSON.parse(metadata.prevAlarmDetails); } catch (e) { details = {}; }\n}\ndetails.wqi = msg.wqi;\ndetails.band = msg.wqi_band;\ndetails.severity = msg.wqi_severity;\ndetails.action = 'RAISE_OR_ESCALATE';\ndetails.createAt = 50;\ndetails.escalateAt = [75, 100];\ndetails.clearBelow = 45;\ndetails.device = metadata.deviceName;\ndetails.sourceTs = metadata.wqi_source_ts;\ndetails.method = 'Brown weighted arithmetic WQI: turbidity 50%, pH 30%, TDS 20%';\nreturn details;",
+          "alarmDetailsBuildTbel": "var details = {};\nif (metadata.prevAlarmDetails != null) { details = JSON.parse(metadata.prevAlarmDetails); metadata.remove('prevAlarmDetails'); }\ndetails.wqi = msg.wqi;\ndetails.band = msg.wqi_band;\ndetails.severity = msg.wqi_severity;\ndetails.action = 'RAISE_OR_ESCALATE';\ndetails.createAt = 50;\ndetails.escalateAt = [75, 100];\ndetails.clearBelow = 45;\ndetails.device = metadata.deviceName;\ndetails.sourceTs = metadata.wqi_source_ts;\nreturn details;",
+          "useMessageAlarmData": false,
+          "overwriteAlarmDetails": false,
+          "alarmType": "WQI Water Quality Alert",
+          "severity": "${wqi_severity}",
+          "propagate": true,
+          "relationTypes": [],
+          "propagateToOwner": false,
+          "propagateToOwnerHierarchy": false,
+          "propagateToTenant": false,
+          "dynamicSeverity": true
+        },
+        "additionalInfo": {
+          "description": "Idempotent alarm: one active WQI alarm updated with WARNING/MAJOR/CRITICAL severity.",
+          "layoutX": 1150,
+          "layoutY": 190
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbClearAlarmNode",
+        "name": "10 - Clear WQI Alarm (Hysteresis)",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "alarmDetailsBuildJs": "var details = {};\nif (metadata.prevAlarmDetails != null) {\n  try { details = JSON.parse(metadata.prevAlarmDetails); } catch (e) { details = {}; }\n}\ndetails.wqi = msg.wqi;\ndetails.band = msg.wqi_band;\ndetails.severity = 'CLEARED';\ndetails.action = 'CLEAR';\ndetails.clearBelow = 45;\ndetails.device = metadata.deviceName;\ndetails.sourceTs = metadata.wqi_source_ts;\nreturn details;",
+          "alarmDetailsBuildTbel": "var details = {};\nif (metadata.prevAlarmDetails != null) { details = JSON.parse(metadata.prevAlarmDetails); metadata.remove('prevAlarmDetails'); }\ndetails.wqi = msg.wqi;\ndetails.band = msg.wqi_band;\ndetails.severity = 'CLEARED';\ndetails.action = 'CLEAR';\ndetails.clearBelow = 45;\ndetails.device = metadata.deviceName;\ndetails.sourceTs = metadata.wqi_source_ts;\nreturn details;",
+          "alarmType": "WQI Water Quality Alert",
+          "propagate": true,
+          "relationTypes": []
+        },
+        "additionalInfo": {
+          "description": "Clears the active WQI alarm only when WQI < 45.",
+          "layoutX": 1150,
+          "layoutY": 410
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbLogNode",
+        "name": "11 - Log WQI Alarm Lifecycle",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return 'WQI lifecycle event: ' + JSON.stringify(msg) + ' metadata=' + JSON.stringify(metadata);",
+          "tbelScript": "return 'WQI lifecycle event: ' + JSON.stringify(msg) + ' metadata=' + JSON.stringify(metadata);"
+        },
+        "additionalInfo": {
+          "description": "Event log for demonstration/measurement evidence.",
+          "layoutX": 1400,
+          "layoutY": 300
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.transform.TbTransformMsgNode",
+        "name": "12 - Build WQI Server Attributes",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "var attrs = { wqi: msg.wqi, wqi_band: msg.wqi_band, wqi_severity: msg.wqi_severity, wqi_action: msg.wqi_action, wqi_source_ts: metadata.wqi_source_ts, wqi_clear_below: 45, wqi_rule: 'WQI>=50 warning; >=75 major; >=100 critical; <45 clear' };\nreturn {msg: attrs, metadata: metadata, msgType: 'POST_ATTRIBUTES_REQUEST'};",
+          "tbelScript": "var attrs = { wqi: msg.wqi, wqi_band: msg.wqi_band, wqi_severity: msg.wqi_severity, wqi_action: msg.wqi_action, wqi_source_ts: metadata.wqi_source_ts, wqi_clear_below: 45, wqi_rule: 'WQI>=50 warning; >=75 major; >=100 critical; <45 clear' };\nreturn {msg: attrs, metadata: metadata, msgType: 'POST_ATTRIBUTES_REQUEST'};"
+        },
+        "additionalInfo": {
+          "description": "Create a compact server-attribute snapshot for node status tables.",
+          "layoutX": 910,
+          "layoutY": 540
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.telemetry.TbMsgAttributesNode",
+        "name": "13 - Save WQI Server Attributes",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 3,
+        "configuration": {
+          "processingSettings": {
+            "type": "ON_EVERY_MESSAGE"
+          },
+          "scope": "SERVER_SCOPE",
+          "notifyDevice": false,
+          "sendAttributesUpdatedNotification": false,
+          "updateAttributesOnlyOnValueChange": true
+        },
+        "additionalInfo": {
+          "description": "Persist latest WQI state for Entities table / node status widget.",
+          "layoutX": 1140,
+          "layoutY": 540
+        }
+      },
+      {
+        "type": "org.thingsboard.rule.engine.action.TbLogNode",
+        "name": "14 - Log Invalid WQI",
+        "debugSettings": {
+          "failuresEnabled": true,
+          "allEnabled": false,
+          "allEnabledUntil": 0
+        },
+        "singletonMode": false,
+        "queueName": null,
+        "configurationVersion": 0,
+        "configuration": {
+          "scriptLang": "JS",
+          "jsScript": "return 'WQI validation failed: ' + JSON.stringify(msg) + ' metadata=' + JSON.stringify(metadata);",
+          "tbelScript": "return 'WQI validation failed: ' + JSON.stringify(msg) + ' metadata=' + JSON.stringify(metadata);"
+        },
+        "additionalInfo": {
+          "description": "Debug trail for malformed WQI readings; can be replaced by a data-quality alarm.",
+          "layoutX": 490,
+          "layoutY": 560
+        }
+      }
+    ],
+    "connections": [
+      {
+        "fromIndex": 0,
+        "toIndex": 1,
+        "type": "True"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 2,
+        "type": "True"
+      },
+      {
+        "fromIndex": 1,
+        "toIndex": 13,
+        "type": "False"
+      },
+      {
+        "fromIndex": 2,
+        "toIndex": 3,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 2,
+        "toIndex": 13,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 4,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 5,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 6,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 7,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 11,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 3,
+        "toIndex": 13,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 4,
+        "toIndex": 8,
+        "type": "True"
+      },
+      {
+        "fromIndex": 5,
+        "toIndex": 8,
+        "type": "True"
+      },
+      {
+        "fromIndex": 6,
+        "toIndex": 8,
+        "type": "True"
+      },
+      {
+        "fromIndex": 7,
+        "toIndex": 9,
+        "type": "True"
+      },
+      {
+        "fromIndex": 8,
+        "toIndex": 10,
+        "type": "Created"
+      },
+      {
+        "fromIndex": 8,
+        "toIndex": 10,
+        "type": "Updated"
+      },
+      {
+        "fromIndex": 8,
+        "toIndex": 13,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 9,
+        "toIndex": 10,
+        "type": "Cleared"
+      },
+      {
+        "fromIndex": 10,
+        "toIndex": 13,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 11,
+        "toIndex": 12,
+        "type": "Success"
+      },
+      {
+        "fromIndex": 11,
+        "toIndex": 13,
+        "type": "Failure"
+      },
+      {
+        "fromIndex": 12,
+        "toIndex": 13,
+        "type": "Failure"
+      }
+    ],
+    "ruleChainConnections": null
+  }
+}
