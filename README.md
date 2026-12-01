@@ -333,9 +333,10 @@ Default: `--max-rows 50000` with `oldest_unsynced` eviction. Rationale: preservi
    - Supply Interruption `flow == 0 sustained / >0`
    - Node Inactive via `active` server attribute
    - WQI Water Quality Alert via `thingsboard/rule_chains/jaldrishti_wqi_rule_chain.json` (import and wire from Root → Post telemetry)
-4. Set server attribute `inactivityTimeout=120000` on each device.
-5. Create dashboard alias **`AllNodes`**: filter by Device type `WaterQualityNode`, resolve as multiple entities.
-6. Bind widgets to keys: `ph`, `turbidity_ntu`, `tds_ppm`, `wqi`, `water_temp_c`, `flow_lpm`, `latitude`, `longitude`.
+4. Keep REST/UI usage inside the 200-call budget in `thingsboard/API_LIMITS.md`.
+5. Set server attribute `inactivityTimeout=120000` on each device.
+6. Create dashboard alias **`AllNodes`**: filter by Device type `WaterQualityNode`, resolve as multiple entities.
+7. Bind widgets to keys: `ph`, `turbidity_ntu`, `tds_ppm`, `wqi`, `water_temp_c`, `flow_lpm`, `latitude`, `longitude`.
 
 Dashboard widgets: pH gauge, turbidity gauge, TDS gauge, multi-parameter time-series, temperature/flow chart, GIS map, alarms table, node status table. 🗺️
 

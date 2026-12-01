@@ -116,7 +116,7 @@ def run(args) -> int:
             return 2
 
     topic = os.getenv("TB_TOPIC", "v1/devices/me/telemetry")
-    host = os.getenv("TB_HOST", "demo.thingsboard.io")
+    host = os.getenv("TB_HOST", "eu.thingsboard.cloud")
     port = int(os.getenv("TB_PORT", "8883"))
 
     settings = ControlSettings(
