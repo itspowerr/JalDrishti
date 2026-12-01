@@ -214,6 +214,8 @@ set all flow 20
 set all wobble 4
 pulse 3 temp 50 5
 intrude all 300
+cascade 30 180
+cascade off
 clear all
 interrupt 2
 flowon 2
@@ -235,6 +237,7 @@ quit
 | `set` | Persists a baseline until you `reset` or overwrite it |
 | `pulse` | Temporary override that auto-restores after N seconds |
 | `intrude` | Scenario-driven contamination event with realistic ramp/decay |
+| `cascade` | Staged contamination node 1 → 2 → 3, then automatic one-by-one recovery |
 | `interrupt` | Supply-interruption alarm scenario: flow drops to ~0 L/min |
 
 > 🎤 For the graded demo, prefer `intrude`, `interrupt` and `outage`. Use `set` for tuning/rehearsal.
@@ -276,6 +279,10 @@ Use `set all wobble 4` for larger, professor-friendly movement. Use `set all wob
 - 💧 flow is perturbed
 - 📈 WQI rises from the Excellent/Good band into Warning, Major or Critical
 - all effects are **coupled**, not independent random spikes
+
+### Gradual cascade
+
+`cascade [step] [hold]` triggers contamination on node 1, then node 2 after `step` seconds, then node 3 after another `step` seconds. After `hold` seconds, it clears them in the same order, `step` seconds apart. Defaults: `step=30`, `hold=180`. Use `cascade off` to cancel.
 
 ### ⚫ Network outage
 

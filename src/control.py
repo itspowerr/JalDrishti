@@ -50,6 +50,8 @@ HELP = """Commands:
                            temporary override that auto-restores after secs
   reset <target>           restore original baselines and coordinates
   intrude <target> [secs]  trigger intrusion scenario (default 2700s)
+  cascade [step] [hold]    staged intrusion node 1 -> 2 -> 3, then auto-clear one by one
+  cascade off              cancel staged cascade and clear intrusions
   clear <target>           clear active intrusion
   interrupt <target>       force flow to ~0 L/min
   flowon <target>          restore flow model
@@ -133,6 +135,30 @@ class InteractiveControl:
             setattr(state, field_name, previous)
             self.timers.pop(timer_key, None)
         message = f"auto-restored {state.node_id} {field_name}={previous:g}"
+        print(message)
+        self.log.info("CONTROL %s", message)
+
+    def _cancel_cascade_timers(self) -> None:
+        for key in [key for key in self.timers if key[1] in ("cascade_start", "cascade_clear")]:
+            timer = self.timers.pop(key)
+            timer.cancel()
+
+    def _start_cascade_intrusion(self, state: NodeState, duration_ms: int) -> None:
+        with self.settings.lock:
+            state.intrusion_active = True
+            state.intrusion_start_ms = int(time.time() * 1000)
+            state.intrusion_duration_ms = duration_ms
+            self.timers.pop((state.node_id, "cascade_start"), None)
+        message = f"cascade intrusion started for {state.node_id}"
+        print(message)
+        self.log.warning("CONTROL %s", message)
+
+    def _clear_cascade_intrusion(self, state: NodeState) -> None:
+        with self.settings.lock:
+            state.intrusion_active = False
+            state.intrusion_start_ms = None
+            self.timers.pop((state.node_id, "cascade_clear"), None)
+        message = f"cascade intrusion cleared for {state.node_id}"
         print(message)
         self.log.info("CONTROL %s", message)
 
@@ -228,6 +254,7 @@ class InteractiveControl:
             if len(parts) not in (2, 3):
                 raise ValueError("usage: intrude <target> [secs]")
             seconds = self._number(parts[2], "duration", 1, 86400) if len(parts) == 3 else 2700.0
+            self._cancel_cascade_timers()
             now_ms = int(time.time() * 1000)
             with self.settings.lock:
                 for state in self._targets(parts[1]):
@@ -239,9 +266,46 @@ class InteractiveControl:
             self.log.warning("CONTROL %s", message)
             return
 
+        if command == "cascade":
+            if len(parts) >= 2 and parts[1].lower() in ("off", "stop", "cancel"):
+                self._cancel_cascade_timers()
+                with self.settings.lock:
+                    for node in self.nodes:
+                        node.state.intrusion_active = False
+                        node.state.intrusion_start_ms = None
+                message = "cascade cancelled"
+                print(message)
+                self.log.warning("CONTROL %s", message)
+                return
+            if len(parts) not in (1, 2, 3):
+                raise ValueError("usage: cascade [step_secs] [hold_secs] | cascade off")
+            step = self._number(parts[1], "step", 1, 3600) if len(parts) >= 2 else 30.0
+            hold = self._number(parts[2], "hold", 1, 86400) if len(parts) == 3 else 180.0
+            states = [node.state for node in self.nodes]
+            self._cancel_cascade_timers()
+            clear_start = (len(states) - 1) * step + hold
+            total = clear_start + (len(states) - 1) * step
+            duration_ms = int((total + 10) * 1000)
+            for index, state in enumerate(states):
+                start_key = (state.node_id, "cascade_start")
+                clear_key = (state.node_id, "cascade_clear")
+                start_timer = threading.Timer(index * step, self._start_cascade_intrusion, args=(state, duration_ms))
+                clear_timer = threading.Timer(clear_start + index * step, self._clear_cascade_intrusion, args=(state,))
+                start_timer.daemon = True
+                clear_timer.daemon = True
+                self.timers[start_key] = start_timer
+                self.timers[clear_key] = clear_timer
+                start_timer.start()
+                clear_timer.start()
+            message = f"cascade scheduled step={step:g}s hold={hold:g}s order={','.join(s.node_id for s in states)}"
+            print(message)
+            self.log.warning("CONTROL %s", message)
+            return
+
         if command == "clear":
             if len(parts) != 2:
                 raise ValueError("usage: clear <target>")
+            self._cancel_cascade_timers()
             with self.settings.lock:
                 for state in self._targets(parts[1]):
                     state.intrusion_active = False
